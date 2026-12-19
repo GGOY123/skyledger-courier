@@ -1,197 +1,59 @@
-// Deterministic ?shot= scenes. Each one resets the same seeded world and places the courier
-// in a real reachable moment of a run, so the frame is what the game itself renders:
-//   cover   — mid Ring Run, next amber ring ahead, all instruments lit
-//   title   — attract flyover behind the title card
-//   landing — final approach to the home strip with the landing readout
-//   win     — rollout at home behind the completion ledger
-// A fixed time and frozen simulation keep the same seed byte-stable.
+// Deterministic ?shot= scenes: real reachable moments of a run, placed so
+// screenshots show the game itself — cover, title, landing approach, win.
+import { bearingTo, distanceTo } from "./world.js";
 
-import { AIRCRAFT, RUNWAY, SCORE } from './config.js';
-import { createPlane } from './flight.js';
-import { snapCamera } from './render-sky.js';
-import { enterPhase, gradeRun, resetWorld, timeBonusFor } from './world.js';
-
-function placePlane(game, overrides) {
-  const plane = createPlane();
-  Object.assign(plane, overrides);
-  plane.prevX = plane.x;
-  plane.prevY = plane.y;
-  plane.prevZ = plane.z;
-  plane.prop = overrides.prop ?? 1.4;
-  plane.onGround = overrides.onGround ?? false;
-  plane.engineOn = true;
-  plane.boost = false;
-  plane.stalled = false;
-  rampMarks(plane);
-  game.plane = plane;
-  snapCamera(game.camera, plane);
-  game.camera.shake = 0;
-  game.shot = true;
-  game.paused = false;
-  game.landing = null;
-  game.landingPoints = 0;
-  game.ringPoints = 0;
-  game.cargoPoints = 0;
-  game.timePoints = 0;
-  game.summary = null;
-  game.crashCause = '';
-  game.crashTimer = 0;
-  game.landedTimer = 0;
+function placeBefore(plane, target, distance, alt, speed) {
+  const bearing = bearingTo(plane, target);
+  plane.x = target.x - Math.sin(bearing) * distance;
+  plane.z = target.z - Math.cos(bearing) * distance;
+  plane.heading = bearingTo(plane, target);
+  plane.alt = alt; plane.speed = speed; plane.airborne = true;
+  plane.throttle = 0.72; plane.bank = 0.12; plane.pitch = 0.04;
+  plane.verticalSpeed = 0;
 }
-
-function rampMarks(plane) {
-  if (plane.onGround && plane.speed < 30) plane.gearDown = true;
+export function applyShot(state, name) {
+  const { run, plane } = state;
+  if (name === "cover") {
+    run.mission = 0; run.ringIndex = 1; run.ringsPassed = 1;
+    run.world.rings[0].passed = true; run.score = 250; run.time = 46;
+    plane.fuel = 82; plane.hull = 92;
+    placeBefore(plane, run.world.rings[1], 430, run.world.rings[1].alt - 40, 148);
+    state.mode = "flying";
+  } else if (name === "title") {
+    plane.x = 0; plane.z = -420; plane.alt = 120; plane.speed = 96;
+    plane.heading = 0; plane.throttle = 0.55; plane.airborne = true;
+    state.mode = "title";
+  } else if (name === "landing") {
+    run.mission = 2; run.ringIndex = 6; run.ringsPassed = 6;
+    run.world.rings.forEach((ring) => { ring.passed = true; });
+    run.cargoDropped = true; run.cargoHit = true; run.score = 2150; run.time = 132;
+    plane.fuel = 38; plane.hull = 88;
+    plane.x = 8; plane.z = 420; plane.heading = Math.PI;
+    plane.alt = 151; plane.speed = 98; plane.throttle = 0.3;
+    plane.bank = 0; plane.pitch = -0.03; plane.airborne = true; plane.verticalSpeed = 0;
+    state.mode = "flying";
+  } else if (name === "win") {
+    run.mission = 2; run.ringIndex = 6; run.ringsPassed = 6;
+    run.world.rings.forEach((ring) => { ring.passed = true; });
+    run.cargoDropped = true; run.cargoHit = true;
+    run.landing = { grade: "A", points: 1200 };
+    run.score = 3809; run.time = 146;
+    plane.x = 0; plane.z = -80; plane.alt = 0; plane.speed = 0;
+    plane.heading = Math.PI; plane.throttle = 0; plane.fuel = 31; plane.hull = 88;
+    plane.airborne = false;
+    state.mode = "win";
+  }
+  return state;
 }
-
-function clearAllRings(world) {
-  for (const ring of world.rings) {
-    ring.state = 'cleared';
-    ring.flash = 0;
-  }
-  world.ringIndex = world.rings.length;
-  world.ringsCleared = world.rings.length;
+export function shotNames() { return ["cover", "title", "landing", "win"]; }
+export { distanceTo };
+// A shot frame is frozen: main.js skips simulation while one is active,
+// so the captured render is exactly the placed moment.
+export function isShotMode(search) {
+  const params = new URLSearchParams(search);
+  return shotNames().includes(params.get("shot"));
 }
-
-export function stageShot(game, name) {
-  const shot = ['cover', 'title', 'landing', 'win', 'crash'].includes(name) ? name : 'cover';
-  resetWorld(game.world);
-  const world = game.world;
-
-  if (shot === 'cover') {
-    placePlane(game, {
-      x: 26,
-      y: 96,
-      z: 760,
-      yaw: 0.03,
-      pitch: 0.025,
-      roll: 0.17,
-      speed: 148,
-      throttle: 0.72,
-      fuel: 82,
-      hull: 92,
-    });
-    world.ringIndex = 1;
-    world.rings[0].state = 'cleared';
-    world.ringsCleared = 1;
-    world.score = SCORE.ring;
-    world.elapsed = 46.8;
-    game.state = 'flying';
-    game.time = 46.8;
-    game.toast = null;
-    return { name: shot, state: 'flying' };
-  }
-
-  if (shot === 'title') {
-    placePlane(game, {
-      x: -10,
-      y: 84,
-      z: 170,
-      yaw: 0.01,
-      pitch: 0.02,
-      roll: 0.045,
-      speed: 150,
-      throttle: 0.68,
-      fuel: 86,
-      hull: 100,
-    });
-    world.rings[0].flash = 0;
-    game.state = 'title';
-    game.time = 8.4;
-    return { name: shot, state: 'title' };
-  }
-
-  if (shot === 'landing') {
-    clearAllRings(world);
-    world.cargoDropped = true;
-    world.cargoFall = { x: 60, y: 10, z: 3380, t: 1, landed: true };
-    enterPhase(world, 'landing', true);
-    world.score = 2150;
-    world.elapsed = 132.4;
-    placePlane(game, {
-      x: -8,
-      y: 46,
-      z: 980,
-      yaw: Math.PI,
-      pitch: -0.045,
-      roll: -0.03,
-      speed: 98,
-      throttle: 0.3,
-      fuel: 38,
-      hull: 88,
-    });
-    game.ringPoints = 1500;
-    game.cargoPoints = 650;
-    game.state = 'flying';
-    game.time = 132.4;
-    return { name: shot, state: 'flying' };
-  }
-
-  if (shot === 'win') {
-    clearAllRings(world);
-    world.cargoDropped = true;
-    world.cargoFall = { x: 60, y: 10, z: 3380, t: 1, landed: true };
-    enterPhase(world, 'done', true);
-    const elapsed = 146.9;
-    const landing = { outcome: 'landed', grade: 'A', speed: 97, sink: 220, center: 3.2, heading: 6 };
-    const ringPoints = world.rings.length * SCORE.ring;
-    const cargoPoints = SCORE.cargo;
-    const landingPoints = SCORE.landing + SCORE.grade[landing.grade];
-    const timePoints = timeBonusFor(elapsed);
-    world.score = ringPoints + cargoPoints + landingPoints + timePoints;
-    world.elapsed = elapsed;
-    placePlane(game, {
-      x: 0,
-      y: RUNWAY.elevation,
-      z: 210,
-      yaw: Math.PI,
-      pitch: 0,
-      roll: 0,
-      speed: 14,
-      throttle: 0,
-      fuel: 31,
-      hull: 88,
-      onGround: true,
-    });
-    game.landing = landing;
-    game.ringPoints = ringPoints;
-    game.cargoPoints = cargoPoints;
-    game.landingPoints = landingPoints;
-    game.timePoints = timePoints;
-    game.summary = {
-      grade: gradeRun(world.score, game.plane.hull),
-      score: world.score,
-      elapsed,
-      hull: game.plane.hull,
-      fuel: game.plane.fuel,
-      ringsCleared: world.ringsCleared,
-      ringsMissed: world.ringsMissed,
-    };
-    game.state = 'win';
-    game.time = 151.2;
-    return { name: shot, state: 'win' };
-  }
-
-  clearAllRings(world);
-  world.ringIndex = 2;
-  world.ringsCleared = 2;
-  for (const ring of world.rings.slice(2)) ring.state = 'pending';
-  world.score = 1250;
-  world.elapsed = 88.6;
-  placePlane(game, {
-    x: 140,
-    y: 1.6,
-    z: 1480,
-    yaw: 0.34,
-    pitch: -0.08,
-    roll: 0.35,
-    speed: 92,
-    throttle: 0.5,
-    fuel: 61,
-    hull: 0,
-  });
-  game.crashCause = 'Ditched in the sea after a ring-rim strike';
-  game.state = 'crashed';
-  game.time = 88.6;
-  void AIRCRAFT;
-  return { name: shot, state: 'crashed' };
+export function shotFromSearch(search) {
+  const params = new URLSearchParams(search);
+  return { shot: params.get("shot"), seed: params.get("seed") || "7" };
 }

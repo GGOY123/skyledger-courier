@@ -1,50 +1,33 @@
-// Seeded randomness for the archipelago. The same seed always builds the same islands,
-// clouds, ridge lines and trees, so ?shot= frames and repeat runs are identical.
-
-/** FNV-1a over a seed string; any query-string seed becomes one stable 32-bit number. */
+// Seeded randomness: the same seed always builds the same archipelago,
+// so ?shot= frames and repeat runs are identical.
 export function hashSeed(value) {
-  const text = String(value ?? 'skyledger');
-  let hash = 2166136261 >>> 0;
-  for (let index = 0; index < text.length; index += 1) {
-    hash ^= text.charCodeAt(index);
+  let hash = 2166136261;
+  const text = String(value ?? "7");
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
     hash = Math.imul(hash, 16777619);
   }
   return hash >>> 0;
 }
-
-/** mulberry32: tiny, fast, good enough for scenery, with helpers the world builder reads well with. */
-export function createRandom(seed) {
-  let state = (typeof seed === 'number' ? seed : hashSeed(seed)) >>> 0;
-  const next = () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  return {
-    next,
-    range: (min, max) => min + (max - min) * next(),
-    int: (min, max) => Math.floor(min + (max - min + 1) * next()),
-    pick: (list) => list[Math.floor(next() * list.length)],
-    chance: (probability) => next() < probability,
-    sign: () => (next() < 0.5 ? -1 : 1),
+export function makeRandom(seed) {
+  let state = hashSeed(seed) || 1;
+  return function next() {
+    state ^= state << 13; state ^= state >>> 17; state ^= state << 5;
+    return ((state >>> 0) % 100000) / 100000;
   };
 }
-
-/** A seamless 360-degree skyline: integer harmonics wrap, random phases make it new. */
-export function ridgeLine(random, samples, base, amplitude) {
-  const waves = [
-    { frequency: 2, amplitude: amplitude * 0.5, phase: random.range(0, Math.PI * 2) },
-    { frequency: 3, amplitude: amplitude * 0.28, phase: random.range(0, Math.PI * 2) },
-    { frequency: 5, amplitude: amplitude * 0.16, phase: random.range(0, Math.PI * 2) },
-    { frequency: 9, amplitude: amplitude * 0.07, phase: random.range(0, Math.PI * 2) },
-  ];
-  const heights = new Float32Array(samples);
-  for (let index = 0; index < samples; index += 1) {
-    const angle = (index / samples) * Math.PI * 2;
-    let height = base;
-    for (const wave of waves) height += wave.amplitude * Math.sin(angle * wave.frequency + wave.phase);
-    heights[index] = Math.max(base * 0.35, height);
+export function range(random, low, high) { return low + random() * (high - low); }
+export function pick(random, items) {
+  return items[Math.floor(random() * items.length) % items.length];
+}
+// Smooth 1-D ridge noise for mountain silhouettes, stable per seed.
+export function ridgePoints(random, count, low, high) {
+  const points = [];
+  let value = range(random, low, high);
+  for (let i = 0; i < count; i++) {
+    value += range(random, -0.22, 0.22) * (high - low);
+    value = Math.max(low, Math.min(high, value));
+    points.push(value);
   }
-  return heights;
+  return points;
 }

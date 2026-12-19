@@ -1,87 +1,50 @@
-// Keyboard and mouse input, mapped to actions rather than raw keys. Held actions are read
-// every frame; take() consumes a press edge once, so pause/restart/drop never fire twice.
-// Mouse movement is a gentle analogue bank and pitch, centred when the pointer leaves.
-
-const ACTIONS = {
-  throttleUp: ['w', 'arrowup'],
-  throttleDown: ['s', 'arrowdown'],
-  bankLeft: ['a', 'arrowleft'],
-  bankRight: ['d', 'arrowright'],
-  pitchUp: ['i'],
-  pitchDown: ['k'],
-  boost: ['shift'],
-  drop: [' '],
-  pause: ['p'],
-  restart: ['r'],
-  confirm: ['enter', 'pointer'],
+// Keyboard + mouse input mapped to actions. Held actions read every frame;
+// take() consumes a press edge once so pause/drop/restart never fire twice.
+const KEY_ACTIONS = {
+  KeyW: "throttleUp", ArrowUp: "throttleUp", KeyS: "throttleDown", ArrowDown: "throttleDown",
+  KeyA: "bankLeft", ArrowLeft: "bankLeft", KeyD: "bankRight", ArrowRight: "bankRight",
+  ShiftLeft: "boost", ShiftRight: "boost", Space: "drop",
+  KeyE: "climb", KeyQ: "descend",
+  KeyP: "pause", KeyR: "restart", Enter: "start",
 };
-
-const PREVENT = new Set(['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ']);
-
 export function createInput(canvas) {
-  const down = new Set();
-  const pressed = new Set();
-  let mouseX = 0;
-  let mouseY = 0;
-  let inside = false;
-
-  const onKeyDown = (event) => {
-    const key = event.key.toLowerCase();
-    if (PREVENT.has(key)) event.preventDefault();
-    if (!event.repeat) pressed.add(key);
-    down.add(key);
-  };
-  const onKeyUp = (event) => {
-    down.delete(event.key.toLowerCase());
-  };
-  const onPointerMove = (event) => {
+  const held = new Set(), pressed = new Set();
+  const mouse = { x: 0, y: 0, active: false };
+  window.addEventListener("keydown", (event) => {
+    const action = KEY_ACTIONS[event.code];
+    if (!action) return;
+    if (["Space", "ArrowUp", "ArrowDown"].includes(event.code)) event.preventDefault();
+    if (!held.has(action)) pressed.add(action);
+    held.add(action);
+  });
+  window.addEventListener("keyup", (event) => {
+    const action = KEY_ACTIONS[event.code];
+    if (action) held.delete(action);
+  });
+  canvas.addEventListener("pointermove", (event) => {
     const rect = canvas.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return;
-    mouseX = Math.max(-1, Math.min(1, ((event.clientX - rect.left) / rect.width) * 2 - 1));
-    mouseY = Math.max(-1, Math.min(1, ((event.clientY - rect.top) / rect.height) * 2 - 1));
-    inside = true;
-  };
-  const onPointerLeave = () => {
-    mouseX = 0;
-    mouseY = 0;
-    inside = false;
-  };
-  const onPointerDown = () => {
-    pressed.add('pointer');
-  };
-  const onBlur = () => {
-    down.clear();
-    mouseX = 0;
-    mouseY = 0;
-    inside = false;
-  };
-
-  window.addEventListener('keydown', onKeyDown, { passive: false });
-  window.addEventListener('keyup', onKeyUp);
-  window.addEventListener('blur', onBlur);
-  canvas.addEventListener('pointermove', onPointerMove);
-  canvas.addEventListener('pointerleave', onPointerLeave);
-  canvas.addEventListener('pointerdown', onPointerDown);
-
-  const held = (action) => (ACTIONS[action] ?? []).some((key) => down.has(key));
-  const take = (action) => {
-    let found = false;
-    for (const key of ACTIONS[action] ?? []) {
-      if (pressed.has(key)) {
-        pressed.delete(key);
-        found = true;
-      }
-    }
-    return found;
-  };
-
+    mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    mouse.y = ((event.clientY - rect.top) / rect.height) * 2 - 1;
+    mouse.active = true;
+  });
+  canvas.addEventListener("pointerleave", () => { mouse.active = false; mouse.x = 0; mouse.y = 0; });
+  canvas.addEventListener("pointerdown", () => pressed.add("start"));
   return {
-    held,
-    take,
-    mouse: () => ({ x: inside ? mouseX : 0, y: inside ? mouseY : 0 }),
-    throttle: () => (held('throttleUp') ? 1 : 0) - (held('throttleDown') ? 1 : 0),
-    bank: () => (held('bankRight') ? 1 : 0) - (held('bankLeft') ? 1 : 0),
-    keyboardPitch: () => (held('pitchUp') ? 1 : 0) - (held('pitchDown') ? 1 : 0),
-    endFrame: () => pressed.clear(),
+    held: (action) => held.has(action),
+    take(action) { const hit = pressed.has(action); pressed.delete(action); return hit; },
+    mouse,
+    clearEdges() { pressed.clear(); },
   };
 }
+// Analogue steer from keys + mouse, each axis in [-1, 1].
+export function steerAxes(input) {
+  let bank = (input.held("bankRight") ? 1 : 0) - (input.held("bankLeft") ? 1 : 0);
+  let pitch = (input.held("throttleUp") ? 0 : 0); // pitch shares W/S via throttle below
+  if (input.mouse.active) {
+    bank += Math.max(-1, Math.min(1, input.mouse.x * 1.4));
+    pitch += Math.max(-1, Math.min(1, -input.mouse.y * 1.1));
+  }
+  return { bank: Math.max(-1, Math.min(1, bank)), pitch: Math.max(-1, Math.min(1, pitch)) };
+}
+export const CONTROLS_LINE =
+  "W/S THROTTLE · A/D BANK & TURN · MOUSE GENTLE STEER · SHIFT BOOST · SPACE DROP · P PAUSE · R RESTART";
