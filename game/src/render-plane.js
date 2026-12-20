@@ -8,7 +8,7 @@ export function drawPlane(ctx, plane, time) {
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(plane.bank * 0.72);
-  const s = 1.06;
+  const s = 1.2;
   ctx.scale(s, s);
   if (plane.hull < 55) drawSmoke(ctx, time);
   drawWing(ctx, -1); drawWing(ctx, 1);

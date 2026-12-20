@@ -21,6 +21,11 @@ export function createWorld(seed) {
     x += range(random, -650, 850); z += range(random, 850, 1250);
     rings.push({ x, z, alt: range(random, 260, 520), radius: 95, passed: false, missed: false });
   }
+  // Foreground islands flanking the ring route, so terrain reads at a glance.
+  for (const ring of rings) {
+    islands.push({ x: ring.x - 780, z: ring.z + 260, radius: 720, peak: 260, trees: 14, seed: ring.x * 0.001 });
+    islands.push({ x: ring.x + 860, z: ring.z - 180, radius: 620, peak: 220, trees: 11, seed: ring.z * 0.001 });
+  }
   return {
     seed, islands, rings,
     runway: { x: 0, z: 0, heading: Math.PI, length: 1500, width: 90 },

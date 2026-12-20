@@ -50,14 +50,14 @@ function drawRidge(ctx, points, baseY, amp, color, heading) {
   ctx.lineTo(VIEW.width, baseY); ctx.closePath(); ctx.fill();
 }
 export function drawRidges(ctx, world, plane) {
-  drawRidge(ctx, world.ridgeFar, VIEW.horizon + 6, 128, "rgba(58,48,96,0.75)", plane.heading);
-  drawRidge(ctx, world.ridgeNear, VIEW.horizon + 22, 92, "rgba(36,66,74,0.85)", plane.heading * 1.6);
+  drawRidge(ctx, world.ridgeFar, VIEW.horizon + 6, 168, "rgba(48,40,88,0.88)", plane.heading);
+  drawRidge(ctx, world.ridgeNear, VIEW.horizon + 26, 128, "rgba(24,58,52,0.94)", plane.heading * 1.6);
 }
 function drawIsland(ctx, plane, island) {
   const p = project(plane, island, 0);
   if (!p.visible || p.dist > 9000) return;
-  const w = clamp((island.radius * 900) / p.dist, 24, 980);
-  const h = clamp((island.peak * 620) / p.dist, 6, 240);
+  const w = clamp((island.radius * 1500) / p.dist, 36, 1180);
+  const h = clamp((island.peak * 980) / p.dist, 10, 320);
   ctx.fillStyle = PALETTE.sand;
   ctx.beginPath(); ctx.ellipse(p.x, p.y + h * 0.32, w * 0.56, h * 0.2, 0, 0, 7); ctx.fill();
   ctx.fillStyle = island.home ? PALETTE.island : PALETTE.islandDark;
